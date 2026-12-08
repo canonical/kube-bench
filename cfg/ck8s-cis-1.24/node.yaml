@@ -139,11 +139,11 @@ groups:
 
       - id: 4.1.9
         text: "If the kubelet config.yaml configuration file is being used validate permissions set to 600 (Manual)"
-        # Checks the kubelet configuration file and the kubelet arguments file,
-        # whichever exist. Nodes deployed before the move to the configuration
-        # file only have the arguments file.
+        # Checks the kubelet configuration file, its drop-ins and the kubelet
+        # arguments file, whichever exist. Nodes deployed before the move to the
+        # configuration file only have the arguments file.
         audit: |
-          for f in $kubeletconf /var/snap/k8s/common/args/kubelet; do
+          for f in $kubeletconf /var/snap/k8s/common/args/kubelet-config.d/*.conf /var/snap/k8s/common/args/kubelet; do
             if test -e $f; then stat -c permissions=%a $f; fi
           done
         use_multiple_values: true
@@ -157,16 +157,16 @@ groups:
           Run the following command on each worker node.
 
 
-          `chmod 600 $kubeletconf /var/snap/k8s/common/args/kubelet`
+          `chmod 600 $kubeletconf /var/snap/k8s/common/args/kubelet-config.d/*.conf /var/snap/k8s/common/args/kubelet`
         scored: false
 
       - id: 4.1.10
         text: "If the kubelet config.yaml configuration file is being used validate file ownership is set to root:root (Manual)"
-        # Checks the kubelet configuration file and the kubelet arguments file,
-        # whichever exist. Nodes deployed before the move to the configuration
-        # file only have the arguments file.
+        # Checks the kubelet configuration file, its drop-ins and the kubelet
+        # arguments file, whichever exist. Nodes deployed before the move to the
+        # configuration file only have the arguments file.
         audit: |
-          for f in $kubeletconf /var/snap/k8s/common/args/kubelet; do
+          for f in $kubeletconf /var/snap/k8s/common/args/kubelet-config.d/*.conf /var/snap/k8s/common/args/kubelet; do
             if test -e $f; then stat -c %U:%G $f; fi
           done
         use_multiple_values: true
@@ -177,7 +177,7 @@ groups:
           Run the following command on each worker node.
 
 
-          `chown root:root $kubeletconf /var/snap/k8s/common/args/kubelet`
+          `chown root:root $kubeletconf /var/snap/k8s/common/args/kubelet-config.d/*.conf /var/snap/k8s/common/args/kubelet`
         scored: false
 
   - id: 4.2
@@ -188,7 +188,9 @@ groups:
     # each test reads the arguments file first (audit) and falls back to the
     # configuration file (audit_config) when the flag is absent. Nodes deployed
     # before the move to the configuration file only have the arguments file;
-    # kube-bench ignores the missing configuration file there.
+    # kube-bench ignores the missing configuration file there. Drop-ins in
+    # /var/snap/k8s/common/args/kubelet-config.d also override the
+    # configuration file and are not audited by these checks.
     checks:
       - id: 4.2.1
         text: "Ensure that the --anonymous-auth argument is set to false (Automated)"
