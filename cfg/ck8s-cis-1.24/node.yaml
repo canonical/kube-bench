@@ -139,7 +139,14 @@ groups:
 
       - id: 4.1.9
         text: "If the kubelet config.yaml configuration file is being used validate permissions set to 600 (Manual)"
-        audit: '/bin/sh -c "if test -e $kubeletconf; then stat -c permissions=%a $kubeletconf; fi" '
+        # Checks the kubelet configuration file and the kubelet arguments file,
+        # whichever exist. Nodes deployed before the move to the configuration
+        # file only have the arguments file.
+        audit: |
+          for f in $kubeletconf /var/snap/k8s/common/args/kubelet; do
+            if test -e $f; then stat -c permissions=%a $f; fi
+          done
+        use_multiple_values: true
         tests:
           test_items:
             - flag: "permissions"
@@ -147,42 +154,61 @@ groups:
                 op: bitmask
                 value: "600"
         remediation: |
-          Run the following command (using the config file location identified in the Audit step)
+          Run the following command on each worker node.
 
 
-          `chmod 600 $kubeletconf`
+          `chmod 600 $kubeletconf /var/snap/k8s/common/args/kubelet`
         scored: false
 
       - id: 4.1.10
         text: "If the kubelet config.yaml configuration file is being used validate file ownership is set to root:root (Manual)"
-        audit: '/bin/sh -c "if test -e $kubeletconf; then stat -c %U:%G $kubeletconf; fi" '
+        # Checks the kubelet configuration file and the kubelet arguments file,
+        # whichever exist. Nodes deployed before the move to the configuration
+        # file only have the arguments file.
+        audit: |
+          for f in $kubeletconf /var/snap/k8s/common/args/kubelet; do
+            if test -e $f; then stat -c %U:%G $f; fi
+          done
+        use_multiple_values: true
         tests:
           test_items:
             - flag: root:root
         remediation: |
-          Run the following command (using the config file location identified in the Audit step)
+          Run the following command on each worker node.
 
 
-          `chown root:root $kubeletconf`
+          `chown root:root $kubeletconf /var/snap/k8s/common/args/kubelet`
         scored: false
 
   - id: 4.2
     text: "Kubelet"
+    # Kubelet settings live in the kubelet configuration file $kubeletconf.
+    # Command-line flags in the kubelet arguments file
+    # /var/snap/k8s/common/args/kubelet override the configuration file, so
+    # each test reads the arguments file first (audit) and falls back to the
+    # configuration file (audit_config) when the flag is absent. Nodes deployed
+    # before the move to the configuration file only have the arguments file;
+    # kube-bench ignores the missing configuration file there.
     checks:
       - id: 4.2.1
         text: "Ensure that the --anonymous-auth argument is set to false (Automated)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
+        audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
             - flag: "--anonymous-auth"
+              path: '{.authentication.anonymous.enabled}'
               compare:
                 op: eq
                 value: false
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and set the following argument.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following field.
 
-          `--anonymous-auth=false`
+          `authentication: {anonymous: {enabled: false}}`
+
+          Remove any --anonymous-auth argument from the kubelet arguments file
+          /var/snap/k8s/common/args/kubelet, as it overrides the configuration file.
 
           Restart the kubelet service.
 
@@ -191,7 +217,7 @@ groups:
 
       - id: 4.2.2
         text: "Ensure that the --authorization-mode argument is not set to AlwaysAllow (Automated)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -201,10 +227,13 @@ groups:
                 op: nothave
                 value: AlwaysAllow
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and set the following argument.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following field.
 
-          `--authorization-mode=Webhook`
+          `authorization: {mode: Webhook}`
+
+          Remove any --authorization-mode argument from the kubelet arguments file
+          /var/snap/k8s/common/args/kubelet, as it overrides the configuration file.
 
           Restart the kubelet service:
 
@@ -213,17 +242,17 @@ groups:
 
       - id: 4.2.3
         text: "Ensure that the --client-ca-file argument is set as appropriate (Automated)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
             - flag: --client-ca-file
               path: '{.authentication.x509.clientCAFile}'
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and set the following argument.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following field.
 
-          `--client-ca-file=/etc/kubernetes/pki/client-ca.crt`
+          `authentication: {x509: {clientCAFile: /etc/kubernetes/pki/client-ca.crt}}`
 
           Restart the kubelet service:
 
@@ -232,7 +261,7 @@ groups:
 
       - id: 4.2.4
         text: "Verify that the --read-only-port argument is set to 0 (Manual)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           bin_op: or
@@ -246,10 +275,13 @@ groups:
               path: '{.readOnlyPort}'
               set: false
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and set the following argument.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following field.
 
-          `--read-only-port=0`
+          `readOnlyPort: 0`
+
+          Remove any --read-only-port argument from the kubelet arguments file
+          /var/snap/k8s/common/args/kubelet, as it overrides the configuration file.
 
           Restart the kubelet service:
 
@@ -258,7 +290,7 @@ groups:
 
       - id: 4.2.5
         text: "Ensure that the --streaming-connection-idle-timeout argument is not set to 0 (Manual)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -272,10 +304,14 @@ groups:
               set: false
           bin_op: or
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and set the following argument.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following field.
 
-          `--streaming-connection-idle-timeout=5m`
+          `streamingConnectionIdleTimeout: 5m`
+
+          Remove any --streaming-connection-idle-timeout argument from the kubelet
+          arguments file /var/snap/k8s/common/args/kubelet, as it overrides the
+          configuration file.
 
           Restart the kubelet service:
 
@@ -284,7 +320,7 @@ groups:
 
       - id: 4.2.6
         text: "Ensure that the --protect-kernel-defaults argument is set to true (Automated)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -294,10 +330,14 @@ groups:
                 op: eq
                 value: true
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and set the following argument:
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following field.
 
-          `--protect-kernel-defaults=true`
+          `protectKernelDefaults: true`
+
+          Remove any --protect-kernel-defaults argument from the kubelet arguments
+          file /var/snap/k8s/common/args/kubelet, as it overrides the configuration
+          file.
 
           Restart the kubelet service:
 
@@ -306,7 +346,7 @@ groups:
 
       - id: 4.2.7
         text: "Ensure that the --make-iptables-util-chains argument is set to true (Automated)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -320,11 +360,13 @@ groups:
               set: false
           bin_op: or
         remediation: |
-          Edit the kubelet configuration file
-          $kubeletconf on each worker node and
-          set the following argument:
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and remove the makeIPTablesUtilChains field or set it as follows.
 
-          `--make-iptables-util-chains=true`
+          `makeIPTablesUtilChains: true`
+
+          Remove any --make-iptables-util-chains=false argument from the kubelet
+          arguments file /var/snap/k8s/common/args/kubelet.
 
           Restart the kubelet service.
 
@@ -334,15 +376,15 @@ groups:
       - id: 4.2.8
         text: "Ensure that the --hostname-override argument is not set (Manual)"
         # This is one of those properties that can only be set as a command line argument.
-        # To check if the property is set as expected, we need to parse the kubelet command
-        # instead reading the Kubelet Configuration file.
-        audit: "/bin/cat $kubeletconf"
+        # To check if the property is set as expected, we need to parse the kubelet arguments
+        # file instead of reading the Kubelet Configuration file.
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         tests:
           test_items:
             - flag: --hostname-override
               set: false
         remediation: |
-          Edit the kubelet configuration file $kubeletconf
+          Edit the kubelet arguments file /var/snap/k8s/common/args/kubelet
           on each worker node and remove the --hostname-override argument.
 
           Restart the kubelet service.
@@ -352,7 +394,7 @@ groups:
 
       - id: 4.2.9
         text: "Ensure that the --event-qps argument is set to a level which ensures appropriate event capture (Manual)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -366,8 +408,11 @@ groups:
               set: false
           bin_op: or
         remediation: |
-          Edit the kubelet configuration file $kubeletconf on each worker node and
-          set the --event-qps parameter as appropriate.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the eventRecordQPS field as appropriate.
+
+          Remove any --event-qps argument from the kubelet arguments file
+          /var/snap/k8s/common/args/kubelet, as it overrides the configuration file.
 
           Restart the kubelet service.
 
@@ -376,7 +421,7 @@ groups:
 
       - id: 4.2.10
         text: "Ensure that the --tls-cert-file and --tls-private-key-file arguments are set as appropriate (Manual)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -385,12 +430,12 @@ groups:
             - flag: --tls-private-key-file
               path: '{.tlsPrivateKeyFile}'
         remediation: |
-          Edit the kubelet configuration file $kubeletconf on each worker node and
-          set the following arguments:
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the following fields:
 
           ```
-          --tls-private-key-file=<path/to/private-key-file>
-          --tls-cert-file=<path/to/tls-certificate-file>
+          tlsCertFile: <path/to/tls-certificate-file>
+          tlsPrivateKeyFile: <path/to/private-key-file>
           ```
 
           Restart the kubelet service.
@@ -400,7 +445,7 @@ groups:
 
       - id: 4.2.11
         text: "Ensure that the --rotate-certificates argument is not set to false (Automated)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -414,8 +459,10 @@ groups:
               set: false
           bin_op: or
         remediation: |
-          Edit the kubelet configuration file $kubeletconf on each worker node and
-          remove the --rotate-certificates=false argument.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and remove the rotateCertificates: false field. Remove any
+          --rotate-certificates=false argument from the kubelet arguments file
+          /var/snap/k8s/common/args/kubelet.
 
           Restart the kubelet service.
 
@@ -424,7 +471,7 @@ groups:
 
       - id: 4.2.12
         text: "Verify that the RotateKubeletServerCertificate argument is set to true (Manual)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           bin_op: or
@@ -438,9 +485,14 @@ groups:
               path: '{.featureGates.RotateKubeletServerCertificate}'
               set: false
         remediation: |
-          Edit the kubelet configuration file $kubeletconf on each worker node and
-          set the argument --feature-gates=RotateKubeletServerCertificate=true
-          on each worker node.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and remove the RotateKubeletServerCertificate feature gate or set it
+          as follows.
+
+          `featureGates: {RotateKubeletServerCertificate: true}`
+
+          Remove any --feature-gates=RotateKubeletServerCertificate=false argument
+          from the kubelet arguments file /var/snap/k8s/common/args/kubelet.
 
           Restart the kubelet service.
 
@@ -449,7 +501,7 @@ groups:
 
       - id: 4.2.13
         text: "Ensure that the Kubelet only makes use of Strong Cryptographic Ciphers (Manual)"
-        audit: "/bin/cat $kubeletconf"
+        audit: "/bin/cat /var/snap/k8s/common/args/kubelet"
         audit_config: "/bin/cat $kubeletconf"
         tests:
           test_items:
@@ -459,12 +511,23 @@ groups:
                 op: valid_elements
                 value: TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_RSA_WITH_AES_256_GCM_SHA384,TLS_RSA_WITH_AES_128_GCM_SHA256
         remediation: |
-          Edit the kubelet configuration file $kubeletconf on each worker node and
-          set the --tls-cipher-suites parameter as follows, or to a subset of these values.
+          Edit the kubelet configuration file $kubeletconf on each worker node
+          and set the tlsCipherSuites field as follows, or to a subset of these values.
 
           ```
-          --tls-cipher-suites=TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_RSA_WITH_AES_256_GCM_SHA384,TLS_RSA_WITH_AES_128_GCM_SHA256
+          tlsCipherSuites:
+            - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+            - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+            - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+            - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+            - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+            - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+            - TLS_RSA_WITH_AES_256_GCM_SHA384
+            - TLS_RSA_WITH_AES_128_GCM_SHA256
           ```
+
+          Remove any --tls-cipher-suites argument from the kubelet arguments file
+          /var/snap/k8s/common/args/kubelet, as it overrides the configuration file.
 
           Restart the kubelet service.
 
