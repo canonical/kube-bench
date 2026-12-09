@@ -46,8 +46,14 @@ node:
       - "/etc/systemd/system/snap.k8s.kubelet.service"
     bins:
       - "bin/kubelet"
+    # $kubeletconf is the KubeletConfiguration file written by k8sd. Nodes
+    # deployed before the move to the config file have no such file and keep
+    # every setting as a flag in the kubelet arguments file
+    # (/var/snap/k8s/common/args/kubelet), which node.yaml reads directly
+    # because command-line flags override the config file.
     confs:
-      - "/var/snap/k8s/common/args/kubelet"
+      - "/var/snap/k8s/common/args/kubelet-config.yaml"
+    defaultconf: "/var/snap/k8s/common/args/kubelet-config.yaml"
     kubeconfig:
       - "/etc/kubernetes/kubelet.conf"
   proxy:
